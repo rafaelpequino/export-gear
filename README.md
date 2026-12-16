@@ -14,25 +14,26 @@ pip install -r requirements.txt
 
 ## Como usar
 
-1. Edite a lista `CODIGOS` em `export.py` com os números de solicitação que deseja baixar.
+1. Edite o mapeamento `CODIGOS` em `export.py`: cada solicitação é associada a uma lista de imobilizados. Por exemplo, `"20260700003770": ["1240918", "1240919"]` gera `1240918_1240919.zip`.
 2. Rode `python export.py`.
 3. Informe no terminal o caminho da pasta onde os `.zip` devem ser salvos (ela é criada automaticamente se não existir).
 4. O Chrome abre no link do GEAR. Faça login (se solicitado) e navegue manualmente até a tela de listagem de Solicitações — a mesma tela onde aparece o campo **"Pesquisar Solicitação/Descrição"**. Pressione ENTER no terminal para confirmar.
-5. A partir daí o robô assume o controle e repete, para cada código da lista: pesquisar → abrir Detalhes → abrir Detalhes (modal) → Acessar Pasta → trocar para a aba do SharePoint → Baixar → fechar a aba → voltar ao GEAR.
+5. A partir daí o robô assume o controle e repete, para cada solicitação do mapeamento: pesquisar → abrir Detalhes → abrir Detalhes (modal) → Acessar Pasta → trocar para a aba do SharePoint → Baixar → fechar a aba → voltar ao GEAR.
 
-Ao final da lista, o Chrome permanece aberto enquanto os downloads continuam em segundo plano. Feche o navegador manualmente quando todos terminarem. Se você interromper com `Ctrl+C`, pressione ENTER quando pedido para fechar o navegador.
+Cada solicitação é baixada apenas uma vez, mesmo quando possui vários imobilizados. Os downloads ocorrem em paralelo; mantenha o programa e o Chrome abertos até que os downloads terminem e os ZIPs sejam renomeados. Ao final, o Chrome permanece aberto e pode ser fechado manualmente. Se interromper o programa, os downloads pendentes permanecem nas pastas temporárias indicadas no terminal e precisam ser recuperados manualmente.
 
 ## Fluxo detalhado
 
 1. **Abrir o GEAR**: acessa a URL fixa do app Power Apps (`GEAR_URL` em `export.py`).
 2. **Pausa para login/navegação manual**: como a autenticação é via SSO corporativo (sem usuário/senha no `.env`), o script pausa com `input()` e só continua quando o usuário confirmar que está na tela de busca.
-3. **Busca do código**: localiza o campo de busca (`input[placeholder='Pesquisar Solicitação/Descrição']`) e digita o código atual da lista `CODIGOS`. Aguarda pelo menos 5 segundos e só continua quando o código aparece visivelmente no resultado (com timeout de 30 segundos).
+3. **Busca do código**: localiza o campo de busca (`input[placeholder='Pesquisar Solicitação/Descrição']`) e digita o código atual do mapeamento `CODIGOS`. Aguarda pelo menos 5 segundos e só continua quando o código aparece visivelmente no resultado (com timeout de 30 segundos).
 4. **Abrir detalhes (2 cliques)**: clica no link **"Detalhes"** da linha do resultado (um `<div>` estilizado do canvas do Power Apps) e, em seguida, no botão **"Detalhes"** do modal com a linha do tempo que aparece (um `<button>` real, renderizado por um componente Fluent UI).
 5. **Acessar Pasta**: na tela de detalhes da solicitação, clica em **"Acessar Pasta"**, o que abre uma nova aba do navegador com o SharePoint na pasta daquela solicitação.
 6. **Baixar**: na aba do SharePoint, clica no botão **"Baixar"** da barra de comandos. Sem nenhum arquivo selecionado, o SharePoint baixa a pasta inteira (todos os arquivos daquela solicitação) como um único `.zip` nomeado com o próprio número da solicitação.
-7. **Download automático, sem diálogo "Salvar como"**: o Selenium não consegue interagir com janelas nativas do Windows. Por isso o Chrome é configurado (`download.prompt_for_download = False` + `download.default_directory`) para salvar o arquivo automaticamente na pasta escolhida, com o nome padrão, sem exibir a janela "Salvar como". O resultado final é o mesmo descrito no passo a passo original (arquivo salvo na pasta certa, com o nome original), só sem o clique manual em "Salvar".
-8. **Continuar sem esperar o download**: depois do clique em **Baixar**, o script confirma que um ZIP ou arquivo temporário novo apareceu (início do download, não sua conclusão), fecha a aba do SharePoint e volta para o GEAR. O Chrome continua baixando em segundo plano enquanto os próximos códigos são processados.
-9. **Manter o Chrome aberto**: depois de processar todos os códigos, o script encerra a conexão do Selenium sem fechar o navegador. O Chrome fica aberto para que os downloads terminem; feche-o manualmente depois.
+7. **Download automático, sem diálogo "Salvar como"**: o Chrome salva cada solicitação numa pasta temporária própria dentro da pasta escolhida, sem exibir a janela "Salvar como".
+8. **Continuar sem esperar o download**: depois do clique em **Baixar**, o script confirma que um ZIP ou arquivo temporário apareceu, fecha a aba do SharePoint e volta para o GEAR. Os próximos códigos são processados enquanto os downloads continuam.
+9. **Renomear ZIPs**: quando cada download termina, o programa move o ZIP para a pasta escolhida usando os imobilizados separados por `_`. Arquivos existentes não são sobrescritos; se houver falha, o caminho temporário é exibido para recuperação manual.
+10. **Manter o Chrome aberto**: depois de processar todos os códigos, o programa aguarda os downloads pendentes e suas renomeações. Em seguida, encerra a conexão do Selenium sem fechar o navegador.
 
 ## Resiliência / ações manuais
 
@@ -49,11 +50,11 @@ Os seletores priorizam **texto visível** (`"Detalhes"`, `"Acessar Pasta"`, `"Ba
 
 ```
 export-gear/
-├── export.py            # Orquestração do fluxo e lista CODIGOS
+├── export.py            # Orquestração e mapeamento CODIGOS
 ├── requirements.txt
 └── utils/
     ├── browser.py        # Setup do Chrome (download automático) + busca em iframes
-    ├── downloads.py      # Utilitário opcional para verificar downloads
+    ├── downloads.py      # Detecção de downloads e renomeação dos ZIPs
     ├── gear.py            # Ações na tela do GEAR (Power Apps)
     └── sharepoint.py       # Ação "Baixar" no SharePoint
 ```

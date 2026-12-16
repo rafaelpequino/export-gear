@@ -11,8 +11,11 @@ Fluxo (ver README.md para detalhes de cada passo):
      SharePoint e volta para a tela de busca no GEAR.
 """
 import os
+import tempfile
+import threading
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from selenium.common.exceptions import (
     TimeoutException,
@@ -20,7 +23,7 @@ from selenium.common.exceptions import (
 )
 
 from utils.browser import criar_navegador, permitir_download_na_janela_atual
-from utils.downloads import listar_arquivos, aguardar_inicio_download
+from utils.downloads import listar_arquivos, aguardar_inicio_download, salvar_zip_com_nome
 from utils.gear import (
     aguardar_confirmacao_manual,
     buscar_codigo,
@@ -38,13 +41,38 @@ GEAR_URL = (
     "&hint=187350fd-a12b-49cd-ad64-ef3466f47295&sourcetime=1780279141437&source=portal&hidenavbar=true"
 )
 
-# Lista de códigos de solicitação a serem processados. Edite livremente.
-CODIGOS = [
-    "20260900004786",
-    "20260800004195",
-    "20260500002500",
-    "20260700003770"
-]
+# Número da solicitação: números de imobilizado que compõem o nome do ZIP.
+CODIGOS = {
+    "20260700003770": ["1240918", "1240919"],
+    "20260900004786": ["1863198"],
+    "20260800004195": ["1859778"],
+    "20260500002500": ["1240030"],
+    "20260700003901": ["1242373"],
+    "20261000005430": ["1245303"],
+    "20261000005753": ["1245582", "1245583"],
+    "20261000006047": ["1249547"],
+    "20261000006006": ["1249927"],
+    "20261000006013": ["1249933"],
+    "20261100007883": ["1256865"],
+    "20261000006011": ["1256859"],
+    "20261000006355": ["1251884"],
+    "20261100008024": ["1255685", "1255686", "1255687", "1255688", "1255689"],
+    "20261000005577": ["1257011"],
+    "20261100007396": ["1254066"],
+    "20261100007446": ["1256308"],
+    "20261100007800": ["1258497"],
+    "20260900005319": ["1249391", "1249392", "1249396"],
+    "20261000005617": ["1245584"],
+    "20261000005702": ["1245579"],
+    "20260700003736": ["1243795"],
+    "20260900005409": ["1246499"],
+    "20261000005609": ["1245538"],
+    "20260900004787": ["1245322"],
+    "20261100008039": ["1252959", "1252960", "1252962", "1252963"],
+    "20261000006268": ["1249911"],
+    "20260700003869": ["1241779", "1241778"],
+    "20261100007297": ["1251090"],
+}
 
 
 def _pedir_pasta_destino() -> str:
@@ -85,8 +113,14 @@ def _fechar_janelas_extras(navegador, aba_gear):
         pass
 
 
-def processar_codigo(navegador, codigo: str, pasta_destino: str, aba_gear: str):
+def processar_codigo(navegador, codigo: str, imobilizados: list, pasta_destino: str,
+                     aba_gear: str, executor, downloads, cancelar):
     print(f"\n{'=' * 70}\nProcessando código: {codigo}\n{'=' * 70}")
+
+    nome_zip = "_".join(imobilizados) + ".zip"
+    destino = os.path.join(pasta_destino, nome_zip)
+    if os.path.exists(destino):
+        raise FileExistsError(f"Arquivo já existe e não será sobrescrito: {destino}")
 
     print("  [→] Pesquisando código...")
     buscar_codigo(navegador, codigo)
@@ -125,30 +159,35 @@ def processar_codigo(navegador, codigo: str, pasta_destino: str, aba_gear: str):
 
     navegador.switch_to.window(nova_janela)
     navegador.switch_to.default_content()
-    permitir_download_na_janela_atual(navegador, pasta_destino)
+    pasta_temporaria = tempfile.mkdtemp(prefix=f"gear_{codigo}_", dir=pasta_destino)
+    print(f"  [→] Pasta temporária do download: {pasta_temporaria}")
+    permitir_download_na_janela_atual(navegador, pasta_temporaria)
 
     print("  [→] Clicando em 'Baixar' no SharePoint...")
     time.sleep(2)
-    arquivos_antes = listar_arquivos(pasta_destino)
+    arquivos_antes = listar_arquivos(pasta_temporaria)
     if not clicar_baixar(navegador):
         aguardar_confirmacao_manual(
             "Não encontrei automaticamente o botão 'Baixar' na barra de comandos do SharePoint.\n"
             "Clique manualmente em 'Baixar'."
         )
 
-    arquivo = aguardar_inicio_download(pasta_destino, arquivos_antes)
+    arquivo = aguardar_inicio_download(pasta_temporaria, arquivos_antes)
     if not arquivo:
         aguardar_confirmacao_manual(
             "Não detectei o início do download no SharePoint.\n"
             "Confirme se clicou em 'Baixar' e se o download começou."
         )
-        arquivo = aguardar_inicio_download(pasta_destino, arquivos_antes)
+        arquivo = aguardar_inicio_download(pasta_temporaria, arquivos_antes)
         if not arquivo:
             raise TimeoutException(
                 "O download não começou: nenhum arquivo ZIP ou temporário novo apareceu."
             )
 
-    print(f"  [✓] Download iniciado: {arquivo}; continuará em segundo plano.")
+    downloads[executor.submit(
+        salvar_zip_com_nome, pasta_temporaria, destino, cancelar=cancelar
+    )] = codigo
+    print(f"  [✓] Download iniciado: {arquivo}; será salvo como {nome_zip}.")
 
     print("  [→] Fechando aba do SharePoint...")
     navegador.close()
@@ -169,14 +208,22 @@ def main():
     print("=" * 70 + "\n")
 
     if not CODIGOS:
-        print("A lista CODIGOS está vazia. Edite export.py e adicione os códigos desejados.")
+        print("O mapeamento CODIGOS está vazio. Edite export.py e adicione as solicitações.")
         return
+
+    for codigo, imobilizados in CODIGOS.items():
+        if (not codigo.isascii() or not codigo.isdigit() or not imobilizados
+                or any(not item.isascii() or not item.isdigit() for item in imobilizados)):
+            raise ValueError(f"Solicitação ou imobilizados inválidos: {codigo}: {imobilizados}")
 
     pasta_destino = _pedir_pasta_destino()
     print(f"\n[✓] Arquivos serão salvos em: {pasta_destino}\n")
 
     navegador = None
     manter_navegador_aberto = False
+    executor = ThreadPoolExecutor(max_workers=len(CODIGOS))
+    downloads = {}
+    cancelar = threading.Event()
     try:
         print("[→] Inicializando navegador...")
         navegador = criar_navegador(pasta_destino)
@@ -194,10 +241,13 @@ def main():
 
         total = len(CODIGOS)
         falhas = []
-        for indice, codigo in enumerate(CODIGOS, start=1):
+        for indice, (codigo, imobilizados) in enumerate(CODIGOS.items(), start=1):
             print(f"\n### [{indice}/{total}] ###")
             try:
-                processar_codigo(navegador, codigo, pasta_destino, aba_gear)
+                processar_codigo(
+                    navegador, codigo, imobilizados, pasta_destino, aba_gear,
+                    executor, downloads, cancelar
+                )
             except KeyboardInterrupt:
                 raise
             except Exception as e:
@@ -208,6 +258,16 @@ def main():
                 continue
 
         manter_navegador_aberto = True
+        print("\n[→] Aguardando os downloads pendentes para renomear os arquivos...")
+        for futuro in as_completed(downloads):
+            codigo = downloads[futuro]
+            try:
+                print(f"[✓] Solicitação {codigo}: {futuro.result()}")
+            except Exception as e:
+                print(f"[!] Falha no download ou renomeação da solicitação {codigo}: {e}")
+                if codigo not in falhas:
+                    falhas.append(codigo)
+
         print("\n" + "=" * 70)
         if falhas:
             print(f"[!] Processamento concluído com falha em {len(falhas)} código(s): {', '.join(falhas)}")
@@ -216,13 +276,18 @@ def main():
         print("=" * 70)
 
     except KeyboardInterrupt:
+        cancelar.set()
         print("\n\n[⚠] Processo interrompido pelo usuário.")
+        print("[!] Downloads pendentes permanecem nas pastas temporárias informadas acima.")
     except WebDriverException as e:
+        cancelar.set()
         print(f"\n[✗] Erro crítico do navegador: {e}")
     except Exception as e:
+        cancelar.set()
         print(f"\n[✗] Erro inesperado: {e}")
         traceback.print_exc()
     finally:
+        executor.shutdown(wait=True)
         if navegador:
             if manter_navegador_aberto:
                 print(

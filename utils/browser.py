@@ -52,13 +52,10 @@ def permitir_download_na_janela_atual(navegador, pasta_download: str):
     Necessário porque o comportamento configurado via CDP vale por sessão de página
     (target) do Chromium; uma nova aba (ex.: SharePoint) precisa da reconfiguração.
     """
-    try:
-        navegador.execute_cdp_cmd("Page.setDownloadBehavior", {
-            "behavior": "allow",
-            "downloadPath": os.path.abspath(pasta_download),
-        })
-    except Exception:
-        pass
+    navegador.execute_cdp_cmd("Page.setDownloadBehavior", {
+        "behavior": "allow",
+        "downloadPath": os.path.abspath(pasta_download),
+    })
 
 
 def localizar_em_frames(navegador, by, valor, timeout=15, apenas_visivel=True, profundidade_max=4):
