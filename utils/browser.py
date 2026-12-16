@@ -23,6 +23,7 @@ def criar_navegador(pasta_download: str):
     options.add_argument("--start-maximized")
     options.add_experimental_option("excludeSwitches", ["enable-automation", "enable-logging"])
     options.add_experimental_option("useAutomationExtension", False)
+    options.add_experimental_option("detach", True)
     options.add_experimental_option("prefs", {
         "download.default_directory": pasta_download,
         "download.prompt_for_download": False,

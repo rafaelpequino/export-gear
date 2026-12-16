@@ -14,13 +14,17 @@ import os
 import time
 import traceback
 
-from selenium.common.exceptions import WebDriverException
+from selenium.common.exceptions import (
+    TimeoutException,
+    WebDriverException,
+)
 
 from utils.browser import criar_navegador, permitir_download_na_janela_atual
-from utils.downloads import listar_arquivos, aguardar_novo_download
+from utils.downloads import listar_arquivos, aguardar_inicio_download
 from utils.gear import (
     aguardar_confirmacao_manual,
     buscar_codigo,
+    aguardar_resultado_codigo,
     clicar_detalhes_resultado,
     clicar_detalhes_modal,
     clicar_acessar_pasta,
@@ -37,6 +41,9 @@ GEAR_URL = (
 # Lista de códigos de solicitação a serem processados. Edite livremente.
 CODIGOS = [
     "20260900004786",
+    "20260800004195",
+    "20260500002500",
+    "20260700003770"
 ]
 
 
@@ -85,18 +92,24 @@ def processar_codigo(navegador, codigo: str, pasta_destino: str, aba_gear: str):
     buscar_codigo(navegador, codigo)
 
     print("  [→] Aguardando carregamento do resultado...")
-    time.sleep(3)
+    aguardar_resultado_codigo(navegador, codigo)
 
     print("  [→] Abrindo 'Detalhes' do resultado...")
     clicar_detalhes_resultado(navegador)
     time.sleep(1.5)
 
     print("  [→] Abrindo 'Detalhes' (modal da linha do tempo)...")
-    clicar_detalhes_modal(navegador)
+    try:
+        clicar_detalhes_modal(navegador)
+    except TimeoutException as e:
+        print(f"  [!] Não consegui clicar no botão 'Detalhes' do modal: {e}")
+        aguardar_confirmacao_manual(
+            "O modal da linha do tempo está aberto, mas o botão 'Detalhes' não foi clicado.\n"
+            "Clique manualmente no botão 'Detalhes' no rodapé do modal."
+        )
     time.sleep(2)
 
     print("  [→] Clicando em 'Acessar Pasta'...")
-    arquivos_antes = listar_arquivos(pasta_destino)
     janelas_antes = set(navegador.window_handles)
     clicar_acessar_pasta(navegador)
 
@@ -116,21 +129,26 @@ def processar_codigo(navegador, codigo: str, pasta_destino: str, aba_gear: str):
 
     print("  [→] Clicando em 'Baixar' no SharePoint...")
     time.sleep(2)
+    arquivos_antes = listar_arquivos(pasta_destino)
     if not clicar_baixar(navegador):
         aguardar_confirmacao_manual(
             "Não encontrei automaticamente o botão 'Baixar' na barra de comandos do SharePoint.\n"
             "Clique manualmente em 'Baixar'."
         )
 
-    print("  [→] Aguardando conclusão do download...")
-    arquivo = aguardar_novo_download(pasta_destino, arquivos_antes)
-    if arquivo:
-        print(f"  [✓] Download concluído: {arquivo}")
-    else:
-        print("  [!] Não confirmei o download automaticamente. Verifique a pasta de destino.")
+    arquivo = aguardar_inicio_download(pasta_destino, arquivos_antes)
+    if not arquivo:
         aguardar_confirmacao_manual(
-            "Confirme se o arquivo já terminou de baixar antes de continuar."
+            "Não detectei o início do download no SharePoint.\n"
+            "Confirme se clicou em 'Baixar' e se o download começou."
         )
+        arquivo = aguardar_inicio_download(pasta_destino, arquivos_antes)
+        if not arquivo:
+            raise TimeoutException(
+                "O download não começou: nenhum arquivo ZIP ou temporário novo apareceu."
+            )
+
+    print(f"  [✓] Download iniciado: {arquivo}; continuará em segundo plano.")
 
     print("  [→] Fechando aba do SharePoint...")
     navegador.close()
@@ -158,6 +176,7 @@ def main():
     print(f"\n[✓] Arquivos serão salvos em: {pasta_destino}\n")
 
     navegador = None
+    manter_navegador_aberto = False
     try:
         print("[→] Inicializando navegador...")
         navegador = criar_navegador(pasta_destino)
@@ -188,6 +207,7 @@ def main():
                 _fechar_janelas_extras(navegador, aba_gear)
                 continue
 
+        manter_navegador_aberto = True
         print("\n" + "=" * 70)
         if falhas:
             print(f"[!] Processamento concluído com falha em {len(falhas)} código(s): {', '.join(falhas)}")
@@ -204,11 +224,18 @@ def main():
         traceback.print_exc()
     finally:
         if navegador:
-            input("\nPressione ENTER para fechar o navegador...")
-            try:
-                navegador.quit()
-            except Exception:
-                pass
+            if manter_navegador_aberto:
+                print(
+                    "\n[✓] Automação finalizada. O Chrome ficará aberto para os downloads "
+                    "em andamento; feche-o manualmente quando terminarem."
+                )
+                navegador.service.stop()
+            else:
+                input("\nPressione ENTER para fechar o navegador...")
+                try:
+                    navegador.quit()
+                except Exception:
+                    pass
 
 
 if __name__ == "__main__":

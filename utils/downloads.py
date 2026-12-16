@@ -10,6 +10,23 @@ def listar_arquivos(pasta: str) -> set:
         return set()
 
 
+def aguardar_inicio_download(pasta: str, arquivos_antes: set, timeout: int = 30):
+    """Aguarda o primeiro arquivo novo do download, sem esperar sua conclusão."""
+    inicio = time.monotonic()
+
+    while time.monotonic() - inicio < timeout:
+        novos = listar_arquivos(pasta) - arquivos_antes
+        downloads = [
+            arquivo for arquivo in novos
+            if arquivo.lower().endswith((".zip", ".crdownload", ".tmp"))
+        ]
+        if downloads:
+            return downloads[0]
+        time.sleep(0.5)
+
+    return None
+
+
 def aguardar_novo_download(pasta: str, arquivos_antes: set, timeout: int = 180):
     """Aguarda até que um novo arquivo apareça na pasta e termine de baixar
     (ou seja, sem a extensão temporária '.crdownload'/'.tmp' do Chrome, e com

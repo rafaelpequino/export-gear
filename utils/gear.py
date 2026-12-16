@@ -10,6 +10,8 @@ Cada ação tem uma estratégia automática e, se falhar, pausa a execução e p
 para o usuário fazer o passo manualmente no navegador (mesmo padrão usado no
 projeto tcpo-sabesp para lidar com mudanças inesperadas na página).
 """
+import time
+
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.common.exceptions import TimeoutException
@@ -40,6 +42,16 @@ def buscar_codigo(navegador, codigo: str, timeout: int = 20):
     campo.send_keys(str(codigo))
 
 
+def aguardar_resultado_codigo(navegador, codigo: str, timeout: int = 30):
+    """Espera ao menos 5 s e então aguarda o código aparecer visivelmente no resultado."""
+    time.sleep(5)
+    localizar_em_frames(
+        navegador, By.XPATH,
+        f"//*[normalize-space(.)='{codigo}']",
+        timeout=timeout,
+    )
+
+
 def clicar_detalhes_resultado(navegador, timeout: int = 20):
     """Clica no link 'Detalhes' da linha de resultado (coluna Ação da tabela)."""
     elemento = localizar_em_frames(
@@ -52,13 +64,13 @@ def clicar_detalhes_resultado(navegador, timeout: int = 20):
 
 
 def clicar_detalhes_modal(navegador, timeout: int = 20):
-    """Clica no botão 'Detalhes' dentro do modal de linha do tempo que abre em seguida."""
+    """Clica no botão 'Detalhes' do controle btnDeploy_1 no modal."""
     elemento = localizar_em_frames(
         navegador, By.XPATH,
-        "//button[normalize-space(text())='Detalhes']",
+        "//*[@data-control-name='btnDeploy_1']//button[normalize-space(.)='Detalhes']",
         timeout=timeout,
     )
-    clicar(navegador, elemento)
+    navegador.execute_script("arguments[0].click();", elemento)
 
 
 def clicar_acessar_pasta(navegador, timeout: int = 20):
@@ -71,26 +83,19 @@ def clicar_acessar_pasta(navegador, timeout: int = 20):
     clicar(navegador, elemento)
 
 
-_SELETORES_VOLTAR = [
-    (By.CSS_SELECTOR, "div.powerapps-icon[title*='Voltar' i]"),
-    (By.CSS_SELECTOR, "div.powerapps-icon[aria-label*='Voltar' i]"),
-    (By.CSS_SELECTOR, "div.powerapps-icon[title*='Back' i]"),
-    (By.CSS_SELECTOR, "div.powerapps-icon[aria-label*='Back' i]"),
-    (By.XPATH, "(//div[contains(@class,'powerapps-icon')])[1]"),
-]
-
-
-def clicar_voltar(navegador, timeout: int = 10) -> bool:
-    """Clica na seta de 'voltar' no canto superior esquerdo da tela de detalhes.
+def clicar_voltar(navegador, timeout: int = 3) -> bool:
+    """Clica no controle Icon1, identificado no GEAR como a seta de voltar.
 
     Retorna True se conseguiu clicar automaticamente, False caso contrário
     (nesse caso o chamador deve pedir confirmação manual ao usuário).
     """
-    for by, valor in _SELETORES_VOLTAR:
-        try:
-            elemento = localizar_em_frames(navegador, by, valor, timeout=timeout)
-        except TimeoutException:
-            continue
-        clicar(navegador, elemento)
-        return True
-    return False
+    try:
+        elemento = localizar_em_frames(
+            navegador, By.XPATH,
+            "//*[@data-control-name='Icon1']//*[@data-control-part='icon']",
+            timeout=timeout,
+        )
+    except TimeoutException:
+        return False
+    navegador.execute_script("arguments[0].click();", elemento)
+    return True
