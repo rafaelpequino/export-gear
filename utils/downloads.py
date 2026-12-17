@@ -10,7 +10,7 @@ def listar_arquivos(pasta: str) -> set:
         return set()
 
 
-def aguardar_inicio_download(pasta: str, arquivos_antes: set, timeout: int = 30):
+def aguardar_inicio_download(pasta: str, arquivos_antes: set, timeout: int = 120):
     """Aguarda o primeiro arquivo novo do download, sem esperar sua conclusão."""
     inicio = time.monotonic()
 

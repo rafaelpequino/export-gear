@@ -173,17 +173,14 @@ def processar_codigo(navegador, codigo: str, imobilizados: list, pasta_destino: 
             "Clique manualmente em 'Baixar'."
         )
 
+    print("  [→] Aguardando início do download (até 2 minutos)...")
     arquivo = aguardar_inicio_download(pasta_temporaria, arquivos_antes)
-    if not arquivo:
+    while not arquivo:
         aguardar_confirmacao_manual(
-            "Não detectei o início do download no SharePoint.\n"
-            "Confirme se clicou em 'Baixar' e se o download começou."
+            "O início do download não foi detectado após 2 minutos.\n"
+            "Verifique se clicou em 'Baixar' e pressione ENTER para continuar aguardando."
         )
         arquivo = aguardar_inicio_download(pasta_temporaria, arquivos_antes)
-        if not arquivo:
-            raise TimeoutException(
-                "O download não começou: nenhum arquivo ZIP ou temporário novo apareceu."
-            )
 
     downloads[executor.submit(
         salvar_zip_com_nome, pasta_temporaria, destino, cancelar=cancelar

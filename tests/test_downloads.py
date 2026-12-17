@@ -3,11 +3,70 @@ import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, redirect_stdout
+from io import StringIO
+from unittest.mock import Mock, patch
 
-from utils.downloads import salvar_zip_com_nome
+import export
+from utils.downloads import aguardar_inicio_download, salvar_zip_com_nome
 
 
 class DownloadTests(unittest.TestCase):
+    def test_inicio_download_aguarda_ate_dois_minutos(self):
+        tempo = [0.0]
+
+        def esperar(segundos):
+            tempo[0] += segundos
+
+        def listar(_pasta):
+            if tempo[0] >= 119.5:
+                return {"arquivo.zip.crdownload"}
+            return set()
+
+        with patch("utils.downloads.time.monotonic", side_effect=lambda: tempo[0]), \
+             patch("utils.downloads.time.sleep", side_effect=esperar), \
+             patch("utils.downloads.listar_arquivos", side_effect=listar):
+            self.assertEqual(
+                aguardar_inicio_download("pasta", set()), "arquivo.zip.crdownload"
+            )
+        self.assertEqual(tempo[0], 119.5)
+
+        tempo[0] = 0.0
+        with patch("utils.downloads.time.monotonic", side_effect=lambda: tempo[0]), \
+             patch("utils.downloads.time.sleep", side_effect=esperar), \
+             patch("utils.downloads.listar_arquivos", return_value=set()):
+            self.assertIsNone(aguardar_inicio_download("pasta", set()))
+        self.assertEqual(tempo[0], 120.0)
+
+    def test_continua_aguardando_apos_acao_manual(self):
+        navegador = Mock()
+        navegador.window_handles = ["gear"]
+        executor = Mock()
+        downloads = {}
+        with tempfile.TemporaryDirectory() as pasta, ExitStack() as stack:
+            stack.enter_context(redirect_stdout(StringIO()))
+            for nome in (
+                "buscar_codigo", "aguardar_resultado_codigo", "clicar_detalhes_resultado",
+                "clicar_detalhes_modal", "clicar_acessar_pasta",
+                "permitir_download_na_janela_atual",
+            ):
+                stack.enter_context(patch.object(export, nome))
+            stack.enter_context(patch.object(export.time, "sleep"))
+            stack.enter_context(patch.object(export, "_aguardar_nova_janela", return_value="sharepoint"))
+            stack.enter_context(patch.object(export, "clicar_baixar", return_value=True))
+            stack.enter_context(patch.object(export, "clicar_voltar", return_value=True))
+            esperar = stack.enter_context(patch.object(
+                export, "aguardar_inicio_download",
+                side_effect=[None, None, "arquivo.zip.crdownload"],
+            ))
+            manual = stack.enter_context(patch.object(export, "aguardar_confirmacao_manual"))
+            export.processar_codigo(navegador, "123", ["456"], pasta, "gear",
+                                    executor, downloads, threading.Event())
+            self.assertEqual(esperar.call_count, 3)
+            self.assertEqual(manual.call_count, 2)
+            executor.submit.assert_called_once()
+            navegador.close.assert_called_once()
+
     def test_downloads_em_paralelo_sao_renomeados_independentemente(self):
         with tempfile.TemporaryDirectory() as pasta:
             primeira = os.path.join(pasta, "primeira")
