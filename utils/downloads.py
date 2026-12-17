@@ -1,6 +1,8 @@
 """Utilitários para checar o progresso de downloads feitos pelo Chrome."""
+import hashlib
 import os
 import time
+import zipfile
 
 
 def listar_arquivos(pasta: str) -> set:
@@ -27,9 +29,31 @@ def aguardar_inicio_download(pasta: str, arquivos_antes: set, timeout: int = 120
     return None
 
 
+def _conteudo_zip(caminho):
+    """Calcula assinaturas dos arquivos descompactados, ignorando metadados do ZIP."""
+    assinaturas = {}
+    with zipfile.ZipFile(caminho) as arquivo:
+        for item in arquivo.infolist():
+            if item.filename in assinaturas:
+                raise ValueError(f"Entrada duplicada em {caminho}: {item.filename}")
+            assinatura = hashlib.sha256()
+            if not item.is_dir():
+                with arquivo.open(item) as conteudo:
+                    for bloco in iter(lambda: conteudo.read(1024 * 1024), b""):
+                        assinatura.update(bloco)
+            tipo = (item.external_attr >> 16) & 0o170000
+            assinaturas[item.filename] = (item.is_dir(), tipo, assinatura.digest())
+    return assinaturas
+
+
 def salvar_zip_com_nome(pasta_temporaria: str, destino: str, timeout: int = 3600,
-                       cancelar=None):
+                       cancelar=None, confirmar_downloads=None):
     """Espera o ZIP terminar e o move sem sobrescrever outro arquivo."""
+    while confirmar_downloads is not None and not confirmar_downloads.is_set():
+        if cancelar is not None and cancelar.is_set():
+            raise InterruptedError(f"Renomeação interrompida; arquivos em {pasta_temporaria}")
+        confirmar_downloads.wait(0.5)
+
     inicio = time.monotonic()
     while time.monotonic() - inicio < timeout:
         if cancelar is not None and cancelar.is_set():
@@ -40,16 +64,26 @@ def salvar_zip_com_nome(pasta_temporaria: str, destino: str, timeout: int = 3600
             if nome.lower().endswith((".crdownload", ".tmp"))
         ]
         zips = [nome for nome in arquivos if nome.lower().endswith(".zip")]
-        if len(zips) > 1:
-            raise RuntimeError(f"Mais de um ZIP encontrado em {pasta_temporaria}")
-        if len(zips) == 1 and not temporarios:
-            origem = os.path.join(pasta_temporaria, zips[0])
+        if zips and not temporarios:
+            caminhos = [os.path.join(pasta_temporaria, nome) for nome in sorted(zips)]
+            origem = caminhos[0]
+            if len(caminhos) > 1:
+                referencia = _conteudo_zip(origem)
+                for outro in caminhos[1:]:
+                    if _conteudo_zip(outro) != referencia:
+                        raise RuntimeError(
+                            f"Downloads da mesma solicitação têm conteúdo diferente; "
+                            f"todos preservados em {pasta_temporaria}"
+                        )
             if os.name == "nt":
                 os.rename(origem, destino)
             else:
                 # O link evita sobrescrever o destino em plataformas POSIX.
                 os.link(origem, destino)
                 os.unlink(origem)
+            for duplicado in caminhos[1:]:
+                os.remove(duplicado)
+                print(f"  [✓] Download duplicado removido: {duplicado}")
             os.rmdir(pasta_temporaria)
             return destino
         if cancelar is None:

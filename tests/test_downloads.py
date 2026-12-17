@@ -2,6 +2,7 @@ import os
 import tempfile
 import threading
 import unittest
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, redirect_stdout
 from io import StringIO
@@ -38,7 +39,7 @@ class DownloadTests(unittest.TestCase):
             self.assertIsNone(aguardar_inicio_download("pasta", set()))
         self.assertEqual(tempo[0], 120.0)
 
-    def test_continua_aguardando_apos_acao_manual(self):
+    def test_tres_cliques_antes_da_acao_manual(self):
         navegador = Mock()
         navegador.window_handles = ["gear"]
         executor = Mock()
@@ -53,19 +54,81 @@ class DownloadTests(unittest.TestCase):
                 stack.enter_context(patch.object(export, nome))
             stack.enter_context(patch.object(export.time, "sleep"))
             stack.enter_context(patch.object(export, "_aguardar_nova_janela", return_value="sharepoint"))
-            stack.enter_context(patch.object(export, "clicar_baixar", return_value=True))
+            clicar = stack.enter_context(patch.object(export, "clicar_baixar", return_value=True))
             stack.enter_context(patch.object(export, "clicar_voltar", return_value=True))
             esperar = stack.enter_context(patch.object(
                 export, "aguardar_inicio_download",
-                side_effect=[None, None, "arquivo.zip.crdownload"],
+                side_effect=[None, None, None, None, "arquivo.zip.crdownload"],
             ))
             manual = stack.enter_context(patch.object(export, "aguardar_confirmacao_manual"))
             export.processar_codigo(navegador, "123", ["456"], pasta, "gear",
-                                    executor, downloads, threading.Event())
-            self.assertEqual(esperar.call_count, 3)
+                                    executor, downloads, threading.Event(), threading.Event())
+            self.assertEqual(esperar.call_count, 5)
+            self.assertEqual(clicar.call_count, 3)
             self.assertEqual(manual.call_count, 2)
             executor.submit.assert_called_once()
+            self.assertIsNotNone(executor.submit.call_args.kwargs["confirmar_downloads"])
             navegador.close.assert_called_once()
+
+    def test_inicio_no_segundo_clique_sem_intervencao_manual(self):
+        navegador = Mock()
+        navegador.window_handles = ["gear"]
+        executor = Mock()
+        confirmacao = threading.Event()
+        with tempfile.TemporaryDirectory() as pasta, ExitStack() as stack:
+            stack.enter_context(redirect_stdout(StringIO()))
+            for nome in (
+                "buscar_codigo", "aguardar_resultado_codigo", "clicar_detalhes_resultado",
+                "clicar_detalhes_modal", "clicar_acessar_pasta",
+                "permitir_download_na_janela_atual",
+            ):
+                stack.enter_context(patch.object(export, nome))
+            stack.enter_context(patch.object(export.time, "sleep"))
+            stack.enter_context(patch.object(export, "_aguardar_nova_janela", return_value="sharepoint"))
+            clicar = stack.enter_context(patch.object(export, "clicar_baixar", return_value=True))
+            stack.enter_context(patch.object(export, "clicar_voltar", return_value=True))
+            stack.enter_context(patch.object(
+                export, "aguardar_inicio_download",
+                side_effect=[None, "arquivo.zip.crdownload"],
+            ))
+            manual = stack.enter_context(patch.object(export, "aguardar_confirmacao_manual"))
+            export.processar_codigo(navegador, "123", ["456"], pasta, "gear",
+                                    executor, {}, threading.Event(), confirmacao)
+            self.assertEqual(clicar.call_count, 2)
+            manual.assert_not_called()
+            self.assertIs(executor.submit.call_args.kwargs["confirmar_downloads"], confirmacao)
+
+    def test_downloads_duplicados_so_sao_removidos_apos_confirmacao(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            temporaria = os.path.join(pasta, "temporaria")
+            os.mkdir(temporaria)
+            for nome in ("original.zip", "original (1).zip"):
+                with zipfile.ZipFile(os.path.join(temporaria, nome), "w") as arquivo:
+                    arquivo.writestr("pasta/arquivo.txt", b"conteudo")
+            destino = os.path.join(pasta, "456.zip")
+            confirmacao = threading.Event()
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                futuro = executor.submit(salvar_zip_com_nome, temporaria, destino,
+                                         confirmar_downloads=confirmacao)
+                self.assertFalse(futuro.done())
+                confirmacao.set()
+                self.assertEqual(futuro.result(timeout=3), destino)
+            self.assertFalse(os.path.exists(temporaria))
+            with zipfile.ZipFile(destino) as arquivo:
+                self.assertEqual(arquivo.read("pasta/arquivo.txt"), b"conteudo")
+
+    def test_downloads_diferentes_sao_preservados(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            temporaria = os.path.join(pasta, "temporaria")
+            os.mkdir(temporaria)
+            for nome, conteudo in (("um.zip", b"um"), ("dois.zip", b"dois")):
+                with zipfile.ZipFile(os.path.join(temporaria, nome), "w") as arquivo:
+                    arquivo.writestr("arquivo.txt", conteudo)
+            destino = os.path.join(pasta, "456.zip")
+            with self.assertRaises(RuntimeError):
+                salvar_zip_com_nome(temporaria, destino, timeout=1)
+            self.assertFalse(os.path.exists(destino))
+            self.assertEqual(set(os.listdir(temporaria)), {"um.zip", "dois.zip"})
 
     def test_downloads_em_paralelo_sao_renomeados_independentemente(self):
         with tempfile.TemporaryDirectory() as pasta:

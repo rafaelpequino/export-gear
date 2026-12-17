@@ -115,7 +115,7 @@ def _fechar_janelas_extras(navegador, aba_gear):
 
 
 def processar_codigo(navegador, codigo: str, imobilizados: list, pasta_destino: str,
-                     aba_gear: str, executor, downloads, cancelar):
+                     aba_gear: str, executor, downloads, cancelar, confirmar_downloads):
     print(f"\n{'=' * 70}\nProcessando código: {codigo}\n{'=' * 70}")
 
     nome_zip = "_".join(imobilizados) + ".zip"
@@ -167,23 +167,34 @@ def processar_codigo(navegador, codigo: str, imobilizados: list, pasta_destino: 
     print("  [→] Clicando em 'Baixar' no SharePoint...")
     time.sleep(2)
     arquivos_antes = listar_arquivos(pasta_temporaria)
-    if not clicar_baixar(navegador):
-        aguardar_confirmacao_manual(
-            "Não encontrei automaticamente o botão 'Baixar' na barra de comandos do SharePoint.\n"
-            "Clique manualmente em 'Baixar'."
-        )
+    arquivo = None
+    repetiu_clique = False
+    for tentativa in range(1, 4):
+        if tentativa > 1:
+            repetiu_clique = True
+            print(f"  [→] Tentando 'Baixar' novamente ({tentativa}/3)...")
+        if not clicar_baixar(navegador):
+            aguardar_confirmacao_manual(
+                "Não encontrei automaticamente o botão 'Baixar' na barra de comandos do SharePoint.\n"
+                "Clique manualmente em 'Baixar'."
+            )
+            repetiu_clique = True
+        print("  [→] Aguardando início do download (até 2 minutos)...")
+        arquivo = aguardar_inicio_download(pasta_temporaria, arquivos_antes)
+        if arquivo:
+            break
 
-    print("  [→] Aguardando início do download (até 2 minutos)...")
-    arquivo = aguardar_inicio_download(pasta_temporaria, arquivos_antes)
     while not arquivo:
+        repetiu_clique = True
         aguardar_confirmacao_manual(
-            "O início do download não foi detectado após 2 minutos.\n"
+            "O início do download não foi detectado após 3 tentativas.\n"
             "Verifique se clicou em 'Baixar' e pressione ENTER para continuar aguardando."
         )
         arquivo = aguardar_inicio_download(pasta_temporaria, arquivos_antes)
 
     downloads[executor.submit(
-        salvar_zip_com_nome, pasta_temporaria, destino, cancelar=cancelar
+        salvar_zip_com_nome, pasta_temporaria, destino, cancelar=cancelar,
+        confirmar_downloads=confirmar_downloads if repetiu_clique else None,
     )] = codigo
     print(f"  [✓] Download iniciado: {arquivo}; será salvo como {nome_zip}.")
 
@@ -222,6 +233,7 @@ def main():
     executor = ThreadPoolExecutor(max_workers=len(CODIGOS))
     downloads = {}
     cancelar = threading.Event()
+    confirmar_downloads = threading.Event()
     try:
         print("[→] Inicializando navegador...")
         navegador = criar_navegador(pasta_destino)
@@ -244,7 +256,7 @@ def main():
             try:
                 processar_codigo(
                     navegador, codigo, imobilizados, pasta_destino, aba_gear,
-                    executor, downloads, cancelar
+                    executor, downloads, cancelar, confirmar_downloads
                 )
             except KeyboardInterrupt:
                 raise
@@ -260,6 +272,7 @@ def main():
             "\nPressione ENTER quando todos os downloads do Chrome estiverem concluídos "
             "para descompactar os ZIPs baixados..."
         )
+        confirmar_downloads.set()
         print("\n[→] Aguardando os downloads pendentes para renomear os arquivos...")
         zips_baixados = []
         for futuro in as_completed(downloads):
