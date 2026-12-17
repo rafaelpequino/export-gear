@@ -24,6 +24,7 @@ from selenium.common.exceptions import (
 
 from utils.browser import criar_navegador, permitir_download_na_janela_atual
 from utils.downloads import listar_arquivos, aguardar_inicio_download, salvar_zip_com_nome
+from utils.extracao import extrair_todos_zips
 from utils.gear import (
     aguardar_confirmacao_manual,
     buscar_codigo,
@@ -258,21 +259,33 @@ def main():
                 continue
 
         manter_navegador_aberto = True
+        input(
+            "\nPressione ENTER quando todos os downloads do Chrome estiverem concluídos "
+            "para descompactar os ZIPs baixados..."
+        )
         print("\n[→] Aguardando os downloads pendentes para renomear os arquivos...")
+        zips_baixados = []
         for futuro in as_completed(downloads):
             codigo = downloads[futuro]
             try:
-                print(f"[✓] Solicitação {codigo}: {futuro.result()}")
+                caminho = futuro.result()
+                zips_baixados.append(caminho)
+                print(f"[✓] Solicitação {codigo}: {caminho}")
             except Exception as e:
                 print(f"[!] Falha no download ou renomeação da solicitação {codigo}: {e}")
                 if codigo not in falhas:
                     falhas.append(codigo)
 
+        print("\n[→] Descompactando os ZIPs baixados nesta execução...")
+        quantidade, falhas_extracao = extrair_todos_zips(zips_baixados)
+        print(f"[✓] ZIPs descompactados: {quantidade}")
         print("\n" + "=" * 70)
         if falhas:
             print(f"[!] Processamento concluído com falha em {len(falhas)} código(s): {', '.join(falhas)}")
         else:
             print("[✓] Processamento concluído para todos os códigos.")
+        if falhas_extracao:
+            print(f"[!] Falha ao descompactar {len(falhas_extracao)} ZIP(s); originais preservados.")
         print("=" * 70)
 
     except KeyboardInterrupt:

@@ -20,7 +20,9 @@ pip install -r requirements.txt
 4. O Chrome abre no link do GEAR. Faça login (se solicitado) e navegue manualmente até a tela de listagem de Solicitações — a mesma tela onde aparece o campo **"Pesquisar Solicitação/Descrição"**. Pressione ENTER no terminal para confirmar.
 5. A partir daí o robô assume o controle e repete, para cada solicitação do mapeamento: pesquisar → abrir Detalhes → abrir Detalhes (modal) → Acessar Pasta → trocar para a aba do SharePoint → Baixar → fechar a aba → voltar ao GEAR.
 
-Cada solicitação é baixada apenas uma vez, mesmo quando possui vários imobilizados. Os downloads ocorrem em paralelo; mantenha o programa e o Chrome abertos até que os downloads terminem e os ZIPs sejam renomeados. Ao final, o Chrome permanece aberto e pode ser fechado manualmente. Se interromper o programa, os downloads pendentes permanecem nas pastas temporárias indicadas no terminal e precisam ser recuperados manualmente.
+Cada solicitação é baixada apenas uma vez, mesmo quando possui vários imobilizados. Os downloads ocorrem em paralelo; mantenha o programa e o Chrome abertos. Ao terminar a navegação, pressione ENTER quando todos os downloads tiverem sido concluídos. O programa extrai apenas os ZIPs baixados e renomeados nesta execução, cada um em uma pasta com o mesmo nome. Os ZIPs internos e outros ZIPs existentes na pasta de destino permanecem intactos. O ZIP principal é removido somente após a extração bem-sucedida. Ao final, o Chrome permanece aberto e pode ser fechado manualmente.
+
+Se uma pasta de destino já existir ou ocorrer erro na extração, o programa não sobrescreve os arquivos e preserva o ZIP para verificação. Se interromper o programa, downloads pendentes permanecem nas pastas temporárias indicadas no terminal e precisam ser recuperados manualmente.
 
 ## Fluxo detalhado
 
@@ -33,7 +35,8 @@ Cada solicitação é baixada apenas uma vez, mesmo quando possui vários imobil
 7. **Download automático, sem diálogo "Salvar como"**: o Chrome salva cada solicitação numa pasta temporária própria dentro da pasta escolhida, sem exibir a janela "Salvar como".
 8. **Continuar sem esperar o download**: depois do clique em **Baixar**, o script confirma que um ZIP ou arquivo temporário apareceu, fecha a aba do SharePoint e volta para o GEAR. Os próximos códigos são processados enquanto os downloads continuam.
 9. **Renomear ZIPs**: quando cada download termina, o programa move o ZIP para a pasta escolhida usando os imobilizados separados por `_`. Arquivos existentes não são sobrescritos; se houver falha, o caminho temporário é exibido para recuperação manual.
-10. **Manter o Chrome aberto**: depois de processar todos os códigos, o programa aguarda os downloads pendentes e suas renomeações. Em seguida, encerra a conexão do Selenium sem fechar o navegador.
+10. **Confirmar e descompactar**: depois de processar todos os códigos, o programa pede ENTER quando os downloads terminarem, aguarda eventuais renomeações pendentes e descompacta somente os ZIPs baixados nesta execução. Cada ZIP principal vira uma pasta de mesmo nome e é excluído após a extração; arquivos ZIP internos permanecem compactados.
+11. **Manter o Chrome aberto**: ao terminar, o programa encerra a conexão do Selenium sem fechar o navegador.
 
 ## Resiliência / ações manuais
 
@@ -55,6 +58,7 @@ export-gear/
 └── utils/
     ├── browser.py        # Setup do Chrome (download automático) + busca em iframes
     ├── downloads.py      # Detecção de downloads e renomeação dos ZIPs
+    ├── extracao.py       # Extração dos ZIPs principais
     ├── gear.py            # Ações na tela do GEAR (Power Apps)
     └── sharepoint.py       # Ação "Baixar" no SharePoint
 ```
