@@ -198,6 +198,9 @@ def processar_codigo(navegador, codigo: str, imobilizados: list, pasta_destino: 
     )] = codigo
     print(f"  [✓] Download iniciado: {arquivo}; será salvo como {nome_zip}.")
 
+    print("  [→] Aguardando 30 segundos antes de fechar a aba do SharePoint...")
+    time.sleep(30)
+
     print("  [→] Fechando aba do SharePoint...")
     navegador.close()
     navegador.switch_to.window(aba_gear)

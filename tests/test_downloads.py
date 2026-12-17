@@ -13,6 +13,33 @@ from utils.downloads import aguardar_inicio_download, salvar_zip_com_nome
 
 
 class DownloadTests(unittest.TestCase):
+    def test_aguarda_30_segundos_entre_inicio_e_fechamento_da_aba(self):
+        navegador = Mock()
+        navegador.window_handles = ["gear"]
+        eventos = []
+        navegador.close.side_effect = lambda: eventos.append("fechar")
+        executor = Mock()
+        with tempfile.TemporaryDirectory() as pasta, ExitStack() as stack:
+            stack.enter_context(redirect_stdout(StringIO()))
+            for nome in (
+                "buscar_codigo", "aguardar_resultado_codigo", "clicar_detalhes_resultado",
+                "clicar_detalhes_modal", "clicar_acessar_pasta",
+                "permitir_download_na_janela_atual",
+            ):
+                stack.enter_context(patch.object(export, nome))
+            stack.enter_context(patch.object(export.time, "sleep", side_effect=lambda segundos: eventos.append(segundos)))
+            stack.enter_context(patch.object(export, "_aguardar_nova_janela", return_value="sharepoint"))
+            stack.enter_context(patch.object(export, "clicar_baixar", return_value=True))
+            stack.enter_context(patch.object(export, "clicar_voltar", return_value=True))
+            stack.enter_context(patch.object(
+                export, "aguardar_inicio_download",
+                side_effect=lambda *args: eventos.append("iniciado") or "arquivo.zip.crdownload",
+            ))
+            export.processar_codigo(navegador, "123", ["456"], pasta, "gear",
+                                    executor, {}, threading.Event(), threading.Event())
+        self.assertLess(eventos.index("iniciado"), eventos.index(30))
+        self.assertLess(eventos.index(30), eventos.index("fechar"))
+
     def test_inicio_download_aguarda_ate_dois_minutos(self):
         tempo = [0.0]
 
