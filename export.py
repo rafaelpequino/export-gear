@@ -4,12 +4,13 @@ Fluxo (ver README.md para detalhes de cada passo):
   1. Abre o link do GEAR.
   2. Pausa e pede para o usuário logar/navegar manualmente até a tela de busca de
      Solicitações (onde existe o campo "Pesquisar Solicitação/Descrição").
-  3. Para cada código em CODIGOS: pesquisa o código, abre "Detalhes" (linha),
+  3. Para cada código em codigos.json: pesquisa o código, abre "Detalhes" (linha),
      abre "Detalhes" (modal), clica em "Acessar Pasta", troca para a aba do
      SharePoint que abre, clica em "Baixar" (baixa a pasta inteira como .zip
      automaticamente na pasta escolhida pelo usuário), fecha a aba do
      SharePoint e volta para a tela de busca no GEAR.
 """
+import json
 import os
 import tempfile
 import threading
@@ -42,38 +43,22 @@ GEAR_URL = (
     "&hint=187350fd-a12b-49cd-ad64-ef3466f47295&sourcetime=1780279141437&source=portal&hidenavbar=true"
 )
 
-# Número da solicitação: números de imobilizado que compõem o nome do ZIP.
-CODIGOS = {
-    "20260700003770": ["1240918", "1240919"],
-    "20260900004786": ["1863198"],
-    "20260800004195": ["1859778"],
-    "20260500002500": ["1240030"],
-    "20260700003901": ["1242373"],
-    "20261000005430": ["1245303"],
-    "20261000005753": ["1245582", "1245583"],
-    "20261000006047": ["1249547"],
-    "20261000006006": ["1249927"],
-    "20261000006013": ["1249933"],
-    "20261100007883": ["1256865"],
-    "20261000006011": ["1256859"],
-    "20261000006355": ["1251884"],
-    "20261100008024": ["1255685", "1255686", "1255687", "1255688", "1255689"],
-    "20261000005577": ["1257011"],
-    "20261100007396": ["1254066"],
-    "20261100007446": ["1256308"],
-    "20261100007800": ["1258497"],
-    "20260900005319": ["1249391", "1249392", "1249396"],
-    "20261000005617": ["1245584"],
-    "20261000005702": ["1245579"],
-    "20260700003736": ["1243795"],
-    "20260900005409": ["1246499"],
-    "20261000005609": ["1245538"],
-    "20260900004787": ["1245322"],
-    "20261100008039": ["1252959", "1252960", "1252962", "1252963"],
-    "20261000006268": ["1249911"],
-    "20260700003869": ["1241779", "1241778"],
-    "20261100007297": ["1251090"],
-}
+CAMINHO_CODIGOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "codigos.json")
+
+
+def carregar_codigos() -> dict:
+    try:
+        with open(CAMINHO_CODIGOS, encoding="utf-8") as arquivo:
+            codigos = json.load(arquivo)
+    except FileNotFoundError as e:
+        raise FileNotFoundError(
+            f"Arquivo de configuração não encontrado: {CAMINHO_CODIGOS}. "
+            "Copie codigos.example.json para codigos.json e preencha os códigos."
+        ) from e
+
+    if not isinstance(codigos, dict):
+        raise ValueError("O arquivo codigos.json deve conter um objeto JSON.")
+    return codigos
 
 
 def _pedir_pasta_destino() -> str:
@@ -219,13 +204,16 @@ def main():
     print(" " * 18 + "EXPORT GEAR - AUTOMAÇÃO DE DOWNLOAD")
     print("=" * 70 + "\n")
 
-    if not CODIGOS:
-        print("O mapeamento CODIGOS está vazio. Edite export.py e adicione as solicitações.")
+    codigos = carregar_codigos()
+    if not codigos:
+        print("O arquivo codigos.json está vazio. Adicione as solicitações.")
         return
 
-    for codigo, imobilizados in CODIGOS.items():
-        if (not codigo.isascii() or not codigo.isdigit() or not imobilizados
-                or any(not item.isascii() or not item.isdigit() for item in imobilizados)):
+    for codigo, imobilizados in codigos.items():
+        if (not isinstance(codigo, str) or not codigo.isascii() or not codigo.isdigit()
+                or not isinstance(imobilizados, list) or not imobilizados
+                or any(not isinstance(item, str) or not item.isascii() or not item.isdigit()
+                       for item in imobilizados)):
             raise ValueError(f"Solicitação ou imobilizados inválidos: {codigo}: {imobilizados}")
 
     pasta_destino = _pedir_pasta_destino()
@@ -233,7 +221,7 @@ def main():
 
     navegador = None
     manter_navegador_aberto = False
-    executor = ThreadPoolExecutor(max_workers=len(CODIGOS))
+    executor = ThreadPoolExecutor(max_workers=len(codigos))
     downloads = {}
     cancelar = threading.Event()
     confirmar_downloads = threading.Event()
@@ -252,9 +240,9 @@ def main():
             "Solicitações (a tela com o campo 'Pesquisar Solicitação/Descrição')."
         )
 
-        total = len(CODIGOS)
+        total = len(codigos)
         falhas = []
-        for indice, (codigo, imobilizados) in enumerate(CODIGOS.items(), start=1):
+        for indice, (codigo, imobilizados) in enumerate(codigos.items(), start=1):
             print(f"\n### [{indice}/{total}] ###")
             try:
                 processar_codigo(

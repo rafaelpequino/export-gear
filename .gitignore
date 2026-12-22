@@ -1,3 +1,5 @@
 # Byte-compiled / optimized files
 __pycache__/
 *.py[cod]
+
+codigos.json

@@ -31,7 +31,7 @@ class ExtracaoTests(unittest.TestCase):
             futuro.set_result(os.path.join("destino", "456.zip"))
             args[6][futuro] = "123"
 
-        with patch.object(export, "CODIGOS", {"123": ["456"]}), \
+        with patch.object(export, "carregar_codigos", return_value={"123": ["456"]}), \
              patch.object(export, "_pedir_pasta_destino", return_value="destino"), \
              patch.object(export, "criar_navegador", return_value=navegador), \
              patch.object(export, "aguardar_confirmacao_manual"), \

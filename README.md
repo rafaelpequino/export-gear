@@ -14,11 +14,11 @@ pip install -r requirements.txt
 
 ## Como usar
 
-1. Edite o mapeamento `CODIGOS` em `export.py`: cada solicitação é associada a uma lista de imobilizados. Por exemplo, `"20260700003770": ["1240918", "1240919"]` gera `1240918_1240919.zip`.
+1. Copie `codigos.example.json` para `codigos.json` e edite o arquivo privado: cada solicitação é associada a uma lista de imobilizados. Por exemplo, `"20260700003770": ["1240918", "1240919"]` gera `1240918_1240919.zip`. O arquivo `codigos.json` é ignorado pelo Git.
 2. Rode `python export.py`.
 3. Informe no terminal o caminho da pasta onde os `.zip` devem ser salvos (ela é criada automaticamente se não existir).
 4. O Chrome abre no link do GEAR. Faça login (se solicitado) e navegue manualmente até a tela de listagem de Solicitações — a mesma tela onde aparece o campo **"Pesquisar Solicitação/Descrição"**. Pressione ENTER no terminal para confirmar.
-5. A partir daí o robô assume o controle e repete, para cada solicitação do mapeamento: pesquisar → abrir Detalhes → abrir Detalhes (modal) → Acessar Pasta → trocar para a aba do SharePoint → Baixar → fechar a aba → voltar ao GEAR.
+5. A partir daí o robô assume o controle e repete, para cada solicitação configurada em `codigos.json`: pesquisar → abrir Detalhes → abrir Detalhes (modal) → Acessar Pasta → trocar para a aba do SharePoint → Baixar → fechar a aba → voltar ao GEAR.
 
 Cada solicitação é baixada apenas uma vez, mesmo quando possui vários imobilizados. Os downloads ocorrem em paralelo; mantenha o programa e o Chrome abertos. Ao terminar a navegação, pressione ENTER quando todos os downloads tiverem sido concluídos. O programa extrai apenas os ZIPs baixados e renomeados nesta execução, cada um em uma pasta com o mesmo nome. Os ZIPs internos e outros ZIPs existentes na pasta de destino permanecem intactos. O ZIP principal é removido somente após a extração bem-sucedida. Ao final, o Chrome permanece aberto e pode ser fechado manualmente.
 
@@ -28,7 +28,7 @@ Se uma pasta de destino já existir ou ocorrer erro na extração, o programa n�
 
 1. **Abrir o GEAR**: acessa a URL fixa do app Power Apps (`GEAR_URL` em `export.py`).
 2. **Pausa para login/navegação manual**: como a autenticação é via SSO corporativo (sem usuário/senha no `.env`), o script pausa com `input()` e só continua quando o usuário confirmar que está na tela de busca.
-3. **Busca do código**: localiza o campo de busca (`input[placeholder='Pesquisar Solicitação/Descrição']`) e digita o código atual do mapeamento `CODIGOS`. Aguarda pelo menos 5 segundos e só continua quando o código aparece visivelmente no resultado (com timeout de 30 segundos).
+3. **Busca do código**: localiza o campo de busca (`input[placeholder='Pesquisar Solicitação/Descrição']`) e digita o código atual do mapeamento em `codigos.json`. Aguarda pelo menos 5 segundos e só continua quando o código aparece visivelmente no resultado (com timeout de 30 segundos).
 4. **Abrir detalhes (2 cliques)**: clica no link **"Detalhes"** da linha do resultado (um `<div>` estilizado do canvas do Power Apps) e, em seguida, no botão **"Detalhes"** do modal com a linha do tempo que aparece (um `<button>` real, renderizado por um componente Fluent UI).
 5. **Acessar Pasta**: na tela de detalhes da solicitação, clica em **"Acessar Pasta"**, o que abre uma nova aba do navegador com o SharePoint na pasta daquela solicitação.
 6. **Baixar**: na aba do SharePoint, clica no botão **"Baixar"** da barra de comandos. Sem nenhum arquivo selecionado, o SharePoint baixa a pasta inteira (todos os arquivos daquela solicitação) como um único `.zip` nomeado com o próprio número da solicitação.
@@ -53,7 +53,9 @@ Os seletores priorizam **texto visível** (`"Detalhes"`, `"Acessar Pasta"`, `"Ba
 
 ```
 export-gear/
-├── export.py            # Orquestração e mapeamento CODIGOS
+├── export.py            # Orquestração
+├── codigos.example.json # Modelo de configuração
+├── codigos.json         # Configuração privada (ignorada pelo Git)
 ├── requirements.txt
 └── utils/
     ├── browser.py        # Setup do Chrome (download automático) + busca em iframes
